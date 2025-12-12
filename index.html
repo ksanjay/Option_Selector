@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>OSS Option Selector (Yahoo Finance)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --card: #121924;
+      --muted: #8aa0b5;
+      --text: #e8f0fb;
+      --accent: #56b6ff;
+      --warn: #ffcf5a;
+      --bad: #ff6b6b;
+      --good: #53f2c2;
+      --border: rgba(255,255,255,0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      background: radial-gradient(1200px 600px at 20% 0%, rgba(86,182,255,0.18), transparent 60%),
+                  radial-gradient(900px 500px at 80% 10%, rgba(83,242,194,0.10), transparent 60%),
+                  var(--bg);
+      color: var(--text);
+    }
+    header {
+      padding: 22px 18px 10px;
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; font-weight: 700; letter-spacing: 0.3px; }
+    .sub { color: var(--muted); font-size: 13px; line-height: 1.4; }
+    main { max-width: 1180px; margin: 0 auto; padding: 14px 18px 28px; display: grid; gap: 14px; }
+    .grid2 { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 14px; }
+    @media (max-width: 980px) { .grid2 { grid-template-columns: 1fr; } }
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 14px 50px rgba(0,0,0,0.35);
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 6px; }
+    input, select, button {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px 10px;
+      outline: none;
+      font-size: 14px;
+    }
+    input::placeholder { color: rgba(232,240,251,0.45); }
+    button {
+      background: linear-gradient(180deg, rgba(86,182,255,0.25), rgba(86,182,255,0.10));
+      border: 1px solid rgba(86,182,255,0.35);
+      cursor: pointer;
+      font-weight: 650;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .pill {
+      display:inline-flex; align-items:center; gap:8px;
+      padding: 8px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05);
+      font-size: 12px; color: var(--muted);
+    }
+    .banner {
+      border-radius: 14px;
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 207, 90, 0.35);
+      background: rgba(255, 207, 90, 0.08);
+      color: var(--warn);
+      font-size: 13px;
+      display: none;
+    }
+    .banner a { color: var(--warn); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New"; }
+    .kpi {
+      display:grid;
+      grid-template-columns: repeat(4, minmax(0,1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    @media (max-width: 980px) { .kpi { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+    .kpi .box {
+      padding: 10px 10px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.04);
+    }
+    .kpi .v { font-weight: 800; font-size: 16px; margin-top: 4px; }
+    .kpi .t { font-size: 12px; color: var(--muted); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      overflow: hidden;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+    th, td {
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+      vertical-align: top;
+    }
+    th { text-align:left; color: var(--muted); background: rgba(255,255,255,0.03); position: sticky; top: 0; }
+    .tag {
+      display:inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      margin-right: 6px;
+    }
+    .good { color: var(--good); }
+    .bad { color: var(--bad); }
+    .small { font-size: 12px; color: var(--muted); }
+    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 980px) { .charts { grid-template-columns: 1fr; } }
+    canvas { background: rgba(0,0,0,0.12); border: 1px solid var(--border); border-radius: 14px; }
+    .footerNote { color: var(--muted); font-size: 12px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>OSS Option Selector (Yahoo Finance)</h1>
+    <div class="sub">
+      Static single-page app. Pulls options chain from Yahoo Finance and computes an <span class="mono">OSS</span> score using liquidity + IV context + Black-Scholes Greeks.
+    </div>
+  </header>
+
+  <main>
+    <div class="banner" id="corsBanner"></div>
+
+    <div class="grid2">
+      <div class="card">
+        <div class="row">
+          <div style="min-width: 180px; flex: 1;">
+            <label>US Ticker</label>
+            <input id="ticker" placeholder="e.g., AAPL" value="AAPL" />
+          </div>
+
+          <div style="min-width: 180px;">
+            <label>Bias</label>
+            <select id="bias">
+              <option value="bull">Bull</option>
+              <option value="bear">Bear</option>
+              <option value="neutral">Neutral</option>
+            </select>
+          </div>
+
+          <div style="min-width: 180px;">
+            <label>Risk-free rate (annual)</label>
+            <input id="rfr" type="number" step="0.001" value="0.045" />
+          </div>
+
+          <div style="min-width: 180px;">
+            <label>Max spend per long trade ($)</label>
+            <input id="maxSpend" type="number" step="1" value="500" />
+          </div>
+
+          <div style="min-width: 180px;">
+            <label>Short-term DTE window</label>
+            <select id="shortDTE">
+              <option value="7-21">7–21 days</option>
+              <option value="7-30" selected>7–30 days</option>
+              <option value="14-45">14–45 days</option>
+            </select>
+          </div>
+
+          <div style="min-width: 180px;">
+            <label>Long DTE window</label>
+            <select id="longDTE">
+              <option value="21-60">21–60 days</option>
+              <option value="30-90" selected>30–90 days</option>
+              <option value="45-120">45–120 days</option>
+            </select>
+          </div>
+
+          <div style="align-self:flex-end;">
+            <button id="runBtn">Fetch + Score</button>
+          </div>
+        </div>
+
+        <div class="kpi" id="kpis" style="display:none;">
+          <div class="box">
+            <div class="t">Underlying Price</div>
+            <div class="v" id="kpiPrice">—</div>
+          </div>
+          <div class="box">
+            <div class="t">Expiry Used (nearest)</div>
+            <div class="v" id="kpiExpiry">—</div>
+          </div>
+          <div class="box">
+            <div class="t">Contracts Scored</div>
+            <div class="v" id="kpiCount">—</div>
+          </div>
+          <div class="box">
+            <div class="t">Data Source</div>
+            <div class="v"><span class="mono">query2.finance.yahoo.com</span></div>
+          </div>
+        </div>
+
+        <div style="margin-top: 12px;">
+          <div class="pill">
+            <span>OSS components:</span>
+            <span class="mono">Liquidity</span> + <span class="mono">IV context</span> + <span class="mono">Greeks</span> + <span class="mono">Δ/Θ efficiency</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+          <div>
+            <div class="small">Selected trades (2 long + 2 short-term)</div>
+            <div style="font-weight:800; margin-top:2px;">Trade Picks</div>
+          </div>
+          <div class="pill" id="statusPill">Idle</div>
+        </div>
+        <div style="margin-top: 12px; max-height: 340px; overflow:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th>
+                <th>Contract</th>
+                <th>OSS</th>
+                <th>Key stats</th>
+              </tr>
+            </thead>
+            <tbody id="picksBody">
+              <tr><td colspan="4" class="small">Run a ticker to see picks.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-top: 10px;" class="footerNote">
+          Long trade cost assumes buying <b>1 contract</b> at midpoint. Short trade payoff chart assumes selling <b>1 contract</b> at midpoint credit.
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+        <div>
+          <div class="small">All scored options (filtered to chosen DTE windows)</div>
+          <div style="font-weight:800; margin-top:2px;">Top Scored Options</div>
+        </div>
+        <div class="small" id="scoringNote"></div>
+      </div>
+
+      <div style="margin-top: 10px; max-height: 360px; overflow:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Expiry</th>
+              <th>Strike</th>
+              <th>Mid</th>
+              <th>Vol</th>
+              <th>OI</th>
+              <th>IV</th>
+              <th>Δ</th>
+              <th>Γ</th>
+              <th>Θ</th>
+              <th>Vega</th>
+              <th>OSS (Long)</th>
+              <th>OSS (Short)</th>
+            </tr>
+          </thead>
+          <tbody id="chainBody">
+            <tr><td colspan="13" class="small">No data yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="card">
+        <div style="font-weight:800;">P&L at Expiration — Pick #1</div>
+        <div class="small" id="chartTitle1">—</div>
+        <div style="margin-top:10px;">
+          <canvas id="chart1" height="280"></canvas>
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-weight:800;">P&L at Expiration — Pick #2</div>
+        <div class="small" id="chartTitle2">—</div>
+        <div style="margin-top:10px;">
+          <canvas id="chart2" height="280"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="card footerNote">
+      <div style="font-weight:800; margin-bottom:6px;">Important Notes</div>
+      <ul>
+        <li>This is an educational scoring model, not financial advice.</li>
+        <li>Yahoo options JSON does not reliably provide Greeks, so we compute Greeks via Black-Scholes using the contract IV.</li>
+        <li>If you see a CORS error, the page can’t access Yahoo directly from the browser without a proxy. The banner will show fixes.</li>
+      </ul>
+    </div>
+  </main>
+
+<script>
+/** --------------------------
+ * Yahoo Finance endpoints
+ * -------------------------- */
+function yahooQuoteUrl(ticker) {
+  return `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(ticker)}`;
+}
+function yahooOptionsUrl(ticker, dateUnix=null) {
+  const base = `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(ticker)}`;
+  return dateUnix ? `${base}?date=${dateUnix}` : base;
+}
+
+/** --------------------------
+ * Helpers
+ * -------------------------- */
+const $ = (id) => document.getElementById(id);
+const fmt = (x, d=2) => (x === null || x === undefined || !isFinite(x)) ? "—" : Number(x).toFixed(d);
+const fmtInt = (x) => (x === null || x === undefined || !isFinite(x)) ? "—" : Math.round(Number(x)).toString();
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
+function parseRange(str) {
+  // e.g. "7-30"
+  const [a,b] = str.split("-").map(x=>parseInt(x.trim(),10));
+  return {min:a, max:b};
+}
+function daysBetween(nowMs, futureMs) {
+  return (futureMs - nowMs) / (1000*60*60*24);
+}
+
+/** --------------------------
+ * Black-Scholes Greeks
+ * (non-dividend approximation; for many tickers OK as a first pass)
+ * -------------------------- */
+function normCdf(x) {
+  // Abramowitz-Stegun approximation
+  const k = 1.0 / (1.0 + 0.2316419 * Math.abs(x));
+  const kSum = k*(0.319381530 + k*(-0.356563782 + k*(1.781477937 + k*(-1.821255978 + 1.330274429*k))));
+  const phi = Math.exp(-0.5*x*x) / Math.sqrt(2*Math.PI);
+  const cdf = 1.0 - phi*kSum;
+  return x >= 0 ? cdf : 1.0 - cdf;
+}
+function normPdf(x) {
+  return Math.exp(-0.5*x*x) / Math.sqrt(2*Math.PI);
+}
+function bsGreeks({S, K, T, r, iv, isCall}) {
+  // T in years; iv as decimal
+  if (T <= 0 || iv <= 0 || S <= 0 || K <= 0) return {delta:0, gamma:0, theta:0, vega:0};
+  const sqrtT = Math.sqrt(T);
+  const d1 = (Math.log(S/K) + (r + 0.5*iv*iv)*T) / (iv*sqrtT);
+  const d2 = d1 - iv*sqrtT;
+
+  const Nd1 = normCdf(isCall ? d1 : -d1);
+  const Nd2 = normCdf(isCall ? d2 : -d2);
+  const pdf1 = normPdf(d1);
+
+  // Delta
+  const delta = isCall ? normCdf(d1) : (normCdf(d1) - 1);
+
+  // Gamma (same for call/put)
+  const gamma = pdf1 / (S*iv*sqrtT);
+
+  // Vega per 1.0 IV (not per 1%)
+  const vega = S*pdf1*sqrtT;
+
+  // Theta (per year). We'll convert to per-day later.
+  // Non-dividend case:
+  let theta;
+  if (isCall) {
+    theta = -(S*pdf1*iv)/(2*sqrtT) - r*K*Math.exp(-r*T)*normCdf(d2);
+  } else {
+    theta = -(S*pdf1*iv)/(2*sqrtT) + r*K*Math.exp(-r*T)*normCdf(-d2);
+  }
+
+  return {delta, gamma, theta, vega};
+}
+
+/** --------------------------
+ * OSS scoring
+ * We compute both a Long OSS and a Short OSS per contract.
+ * Since Yahoo doesn't give chain-level IV rank, we use "IV percentile within fetched chain"
+ * as a proxy for IV_rank.
+ * -------------------------- */
+function normalizeField(arr, getVal) {
+  let maxV = -Infinity, minV = Infinity;
+  for (const x of arr) {
+    const v = getVal(x);
+    if (v === null || v === undefined || !isFinite(v)) continue;
+    if (v > maxV) maxV = v;
+    if (v < minV) minV = v;
+  }
+  // If degenerate:
+  if (!isFinite(maxV) || maxV === -Infinity) maxV = 1;
+  if (!isFinite(minV) || minV === Infinity) minV = 0;
+  return {minV, maxV};
+}
+function spreadInv(bid, ask) {
+  const b = +bid, a = +ask;
+  if (!isFinite(b) || !isFinite(a) || a <= 0) return 0;
+  const mid = (a+b)/2;
+  const spr = Math.max(0, a-b);
+  const ratio = spr / Math.max(1e-9, mid);
+  // map: 0% spread => 1, 20%+ => 0
+  return clamp01(1 - (ratio/0.20));
+}
+
+function computeOSS(contracts, mode /* "long"|"short" */) {
+  // Precompute chain-based ranges
+  const volR = normalizeField(contracts, c => c.volume ?? 0);
+  const oiR  = normalizeField(contracts, c => c.openInterest ?? 0);
+  const gR   = normalizeField(contracts, c => c.gamma ?? 0);
+  const tR   = normalizeField(contracts, c => Math.abs(c.thetaPerDay ?? 0));
+  const vR   = normalizeField(contracts, c => c.vega ?? 0);
+  const ivR  = normalizeField(contracts, c => c.iv ?? 0);
+
+  for (const c of contracts) {
+    const volN = clamp01(((c.volume ?? 0) - volR.minV) / (Math.max(1e-9, volR.maxV - volR.minV)));
+    const oiN  = clamp01(((c.openInterest ?? 0) - oiR.minV) / (Math.max(1e-9, oiR.maxV - oiR.minV)));
+    const sprI = c.spreadInv ?? 0;
+
+    // Liquidity L
+    const L = 0.4*volN + 0.4*oiN + 0.2*sprI;
+
+    // IV rank proxy (percentile within chain)
+    const ivRank = clamp01(((c.iv ?? 0) - ivR.minV) / (Math.max(1e-9, ivR.maxV - ivR.minV)));
+
+    // Greeks norm
+    const dAbs = clamp01(Math.abs(c.delta ?? 0)); // already in [-1,1]
+    const gN = clamp01(((c.gamma ?? 0) - gR.minV) / (Math.max(1e-9, gR.maxV - gR.minV)));
+    const vN = clamp01(((c.vega ?? 0) - vR.minV) / (Math.max(1e-9, vR.maxV - vR.minV)));
+    const tN = clamp01((Math.abs(c.thetaPerDay ?? 0) - tR.minV) / (Math.max(1e-9, tR.maxV - tR.minV)));
+
+    // Greeks alignment (directional long): prefer delta+gamma+vega, penalize theta
+    const GsLong = 0.4*dAbs + 0.3*gN + 0.2*vN - 0.1*tN;
+
+    // For short premium: prefer theta, penalize gamma/vega exposure; delta depends on bias filtering elsewhere
+    const GsShort = 0.45*tN - 0.25*gN - 0.20*vN; // keep simple
+
+    // Time efficiency: Delta/Theta (use abs(theta) to avoid sign confusion)
+    const thetaAbs = Math.max(1e-9, Math.abs(c.thetaPerDay ?? 0));
+    const Ts = clamp01((Math.abs(c.delta ?? 0) / thetaAbs) / 50); // scale (heuristic)
+
+    // Vol context
+    const Vc = (mode === "long") ? (1 - ivRank) : ivRank;
+
+    // Composite OSS
+    let oss;
+    if (mode === "long") {
+      oss = 0.30*L + 0.20*Vc + 0.30*GsLong + 0.20*Ts;
+    } else {
+      oss = 0.35*L + 0.30*Vc + 0.25*GsShort + 0.10*Ts;
+    }
+    c[`oss_${mode}`] = oss;
+    c.L = L; c.ivRank = ivRank; c.GsLong = GsLong; c.GsShort = GsShort; c.Ts = Ts;
+  }
+}
+
+/** --------------------------
+ * Payoff at expiration for 1 contract
+ * -------------------------- */
+function payoffAtExpiry(contract, S) {
+  // long or short single-leg option
+  const K = contract.strike;
+  const isCall = contract.type === "call";
+  const intrinsic = isCall ? Math.max(0, S - K) : Math.max(0, K - S);
+
+  const premium = contract.mid; // per share
+  const qty = 100; // shares per contract
+
+  if (contract.position === "long") {
+    return (intrinsic - premium) * qty;
+  } else {
+    // short: receive premium, pay intrinsic
+    return (premium - intrinsic) * qty;
+  }
+}
+
+/** --------------------------
+ * Charting
+ * -------------------------- */
+let chart1 = null, chart2 = null;
+
+function renderChart(canvasId, titleEl, pick, underlyingPrice) {
+  if (!pick) {
+    titleEl.textContent = "—";
+    const ctx = $(canvasId).getContext("2d");
+    if (canvasId === "chart1" && chart1) { chart1.destroy(); chart1 = null; }
+    if (canvasId === "chart2" && chart2) { chart2.destroy(); chart2 = null; }
+    return;
+  }
+
+  const S0 = underlyingPrice;
+  const minS = Math.max(0.01, S0 * 0.70);
+  const maxS = S0 * 1.30;
+  const steps = 60;
+
+  const xs = [];
+  const ys = [];
+  for (let i=0; i<=steps; i++) {
+    const S = minS + (maxS-minS)*(i/steps);
+    xs.push(S);
+    ys.push(payoffAtExpiry(pick, S));
+  }
+
+  titleEl.textContent =
+    `${pick.strategyLabel} • ${pick.symbol} • ${pick.expiryStr} • ${pick.type.toUpperCase()} ${pick.strike} • Mid $${fmt(pick.mid,2)} • OSS ${fmt(pick.ossShown,3)}`;
+
+  const data = {
+    labels: xs.map(v => fmt(v,2)),
+    datasets: [{
+      label: "P&L ($) at expiration",
+      data: ys
+    }]
+  };
+
+  const config = {
+    type: "line",
+    data,
+    options: {
+      responsive: true,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { labels: { color: "#e8f0fb" } },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => ` P&L: $${fmt(ctx.parsed.y, 0)}`
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: "#8aa0b5", maxTicksLimit: 8 }, title: { display:true, text:"Underlying at Expiry", color:"#8aa0b5" } },
+        y: { ticks: { color: "#8aa0b5" }, title: { display:true, text:"Profit / Loss ($)", color:"#8aa0b5" } }
+      }
+    }
+  };
+
+  const ctx = $(canvasId).getContext("2d");
+  if (canvasId === "chart1") {
+    if (chart1) chart1.destroy();
+    chart1 = new Chart(ctx, config);
+  } else {
+    if (chart2) chart2.destroy();
+    chart2 = new Chart(ctx, config);
+  }
+}
+
+/** --------------------------
+ * Fetch wrapper with CORS banner
+ * -------------------------- */
+async function fetchJson(url) {
+  const res = await fetch(url, { method: "GET" });
+  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
+  return res.json();
+}
+
+function showCorsBanner(messageHtml) {
+  const b = $("corsBanner");
+  b.innerHTML = messageHtml;
+  b.style.display = "block";
+}
+function hideCorsBanner() {
+  $("corsBanner").style.display = "none";
+  $("corsBanner").innerHTML = "";
+}
+
+function setStatus(text) {
+  $("statusPill").textContent = text;
+}
+
+/** --------------------------
+ * Main
+ * -------------------------- */
+function isUsTickerFormat(t) {
+  // Simple: letters, dots, dashes (e.g., BRK-B, BRK.B)
+  return /^[A-Z0-9.\-]{1,10}$/.test(t);
+}
+
+function chooseNearestExpiry(expirationTimestamps, nowMs, targetRange) {
+  // choose an expiry whose DTE falls in range; if none, choose closest by DTE distance
+  let best = null, bestDist = Infinity;
+  for (const ts of expirationTimestamps) {
+    const dte = daysBetween(nowMs, ts*1000);
+    const inRange = dte >= targetRange.min && dte <= targetRange.max;
+    const dist = inRange ? 0 : Math.min(Math.abs(dte - targetRange.min), Math.abs(dte - targetRange.max));
+    if (dist < bestDist) { bestDist = dist; best = ts; }
+  }
+  return best;
+}
+
+function filterByBiasAndStrategy(scored, bias, strategy) {
+  // strategy: "long" (directional buy) or "short" (short-premium short-term)
+  // We keep single-leg contracts; apply coarse filters.
+  return scored.filter(c => {
+    const isCall = c.type === "call";
+    const isPut = c.type === "put";
+
+    // Require quotes
+    if (!isFinite(c.mid) || c.mid <= 0) return false;
+
+    // Liquidity floor
+    if ((c.openInterest ?? 0) < 50 && (c.volume ?? 0) < 20) return false;
+
+    // Basic IV sanity
+    if (!isFinite(c.iv) || c.iv <= 0 || c.iv > 5) return false;
+
+    // Short term: avoid crazy gamma risk close-to-expiry deep ITM
+    if (strategy === "short") {
+      // Prefer OTM-ish for short premium
+      if (bias === "bull" && isPut && c.strike >= c.underlying) return false;   // bull: sell OTM puts
+      if (bias === "bear" && isCall && c.strike <= c.underlying) return false;  // bear: sell OTM calls
+      if (bias === "neutral") {
+        // allow both OTM put and OTM call
+        if (isPut && c.strike >= c.underlying) return false;
+        if (isCall && c.strike <= c.underlying) return false;
+      }
+    } else {
+      // Long directional: prefer ATM to slightly ITM options
+      // bullish: calls around 0.35-0.65 delta; bearish: puts -0.65 to -0.35; neutral: allow both
+      const d = c.delta ?? 0;
+      if (bias === "bull" && !isCall) return false;
+      if (bias === "bear" && !isPut) return false;
+
+      if (bias === "bull" && !(d >= 0.30 && d <= 0.75)) return false;
+      if (bias === "bear" && !(d <= -0.30 && d >= -0.75)) return false;
+
+      if (bias === "neutral") {
+        // allow either calls/puts but keep mid-ish delta
+        if (Math.abs(d) < 0.25 || Math.abs(d) > 0.80) return false;
+      }
+    }
+    return true;
+  });
+}
+
+function pickTopN(scored, mode, n=2) {
+  const key = mode === "long" ? "oss_long" : "oss_short";
+  return [...scored].sort((a,b) => (b[key] ?? 0) - (a[key] ?? 0)).slice(0,n);
+}
+
+function contractLabel(c) {
+  return `${c.type.toUpperCase()} ${c.strike} @ $${fmt(c.mid,2)} (Vol ${fmtInt(c.volume)}, OI ${fmtInt(c.openInterest)})`;
+}
+
+function expiryStrFromUnix(ts) {
+  const d = new Date(ts*1000);
+  return d.toISOString().slice(0,10);
+}
+
+function renderTables(allContracts, picks, maxSpend) {
+  // Picks table
+  const body = $("picksBody");
+  body.innerHTML = "";
+  if (!picks.length) {
+    body.innerHTML = `<tr><td colspan="4" class="small">No picks (try a different ticker or DTE window).</td></tr>`;
+  } else {
+    for (const p of picks) {
+      const oss = p.ossShown;
+      const ossClass = oss >= 0.65 ? "good" : (oss <= 0.45 ? "bad" : "");
+      const cost = p.position === "long" ? (p.mid*100) : 0;
+      const costNote = p.position === "long"
+        ? (cost <= maxSpend ? `<span class="tag good">≤ $${fmtInt(maxSpend)}</span>` : `<span class="tag bad">> $${fmtInt(maxSpend)}</span>`)
+        : `<span class="tag">credit</span>`;
+
+      body.insertAdjacentHTML("beforeend", `
+        <tr>
+          <td>
+            <div><span class="tag">${p.strategyLabel}</span> ${costNote}</div>
+            <div class="small">${p.position.toUpperCase()} • ${p.biasLabel}</div>
+          </td>
+          <td>
+            <div class="mono">${p.symbol}</div>
+            <div>${p.type.toUpperCase()} ${p.strike} • Exp ${p.expiryStr}</div>
+          </td>
+          <td class="${ossClass}"><b>${fmt(oss,3)}</b></td>
+          <td class="small">
+            L=${fmt(p.L,2)} • IVp=${fmt(p.ivRank,2)} • Δ=${fmt(p.delta,2)} • Θ/d=${fmt(p.thetaPerDay,4)}<br/>
+            Vol=${fmtInt(p.volume)} • OI=${fmtInt(p.openInterest)} • SpreadInv=${fmt(p.spreadInv,2)}
+          </td>
+        </tr>
+      `);
+    }
+  }
+
+  // Chain table: show top 40 by long OSS (or short OSS if neutral might be mixed)
+  const chain = $("chainBody");
+  chain.innerHTML = "";
+  const top = [...allContracts]
+    .sort((a,b) => (Math.max(b.oss_long ?? 0, b.oss_short ?? 0)) - (Math.max(a.oss_long ?? 0, a.oss_short ?? 0)))
+    .slice(0, 40);
+
+  for (const c of top) {
+    chain.insertAdjacentHTML("beforeend", `
+      <tr>
+        <td><span class="tag">${c.type}</span></td>
+        <td class="mono">${c.expiryStr}</td>
+        <td class="mono">${fmt(c.strike,2)}</td>
+        <td class="mono">$${fmt(c.mid,2)}</td>
+        <td>${fmtInt(c.volume)}</td>
+        <td>${fmtInt(c.openInterest)}</td>
+        <td>${fmt(c.iv,3)}</td>
+        <td>${fmt(c.delta,2)}</td>
+        <td>${fmt(c.gamma,6)}</td>
+        <td>${fmt(c.thetaPerDay,5)}</td>
+        <td>${fmt(c.vega,4)}</td>
+        <td><b>${fmt(c.oss_long,3)}</b></td>
+        <td><b>${fmt(c.oss_short,3)}</b></td>
+      </tr>
+    `);
+  }
+}
+
+/** --------------------------
+ * Run
+ * -------------------------- */
+$("runBtn").addEventListener("click", async () => {
+  hideCorsBanner();
+  $("runBtn").disabled = true;
+  setStatus("Loading…");
+
+  try {
+    const rawTicker = $("ticker").value.trim().toUpperCase();
+    if (!isUsTickerFormat(rawTicker)) {
+      throw new Error("Ticker format looks invalid. Use US-style symbols like AAPL, MSFT, BRK-B, BRK.B.");
+    }
+
+    const bias = $("bias").value; // bull/bear/neutral
+    const maxSpend = parseFloat($("maxSpend").value || "500");
+    const r = parseFloat($("rfr").value || "0.045");
+
+    const shortRange = parseRange($("shortDTE").value);
+    const longRange  = parseRange($("longDTE").value);
+
+    // Fetch quote + options (nearest expiry chosen from "expirationDates")
+    const quoteUrl = yahooQuoteUrl(rawTicker);
+    const optUrl0 = yahooOptionsUrl(rawTicker);
+
+    let quoteJson, optJson0;
+
+    try {
+      [quoteJson, optJson0] = await Promise.all([fetchJson(quoteUrl), fetchJson(optUrl0)]);
+    } catch (e) {
+      // Likely CORS
+      const msg =
+        `<b>CORS / browser access issue:</b> Your browser blocked direct access to Yahoo Finance endpoints.<br/><br/>
+         <span class="mono">Fix A (recommended):</span> host a tiny proxy on Render (web service) that forwards
+         <span class="mono">/yahoo/*</span> to <span class="mono">query1/query2.finance.yahoo.com</span>, and point this static page to it.<br/>
+         <span class="mono">Fix B:</span> use a CORS proxy URL (less reliable) like <span class="mono">https://cors.isomorphic-git.org/</span> prepended to the Yahoo URL.<br/><br/>
+         Raw URL tested: <span class="mono">${optUrl0}</span><br/>
+         Error: <span class="mono">${String(e.message || e)}</span>`;
+      showCorsBanner(msg);
+      throw e;
+    }
+
+    const quote = quoteJson?.quoteResponse?.result?.[0];
+    if (!quote) throw new Error("No quote returned. Ticker may be invalid or delisted.");
+
+    const S0 = quote.regularMarketPrice ?? quote.postMarketPrice ?? quote.preMarketPrice;
+    if (!isFinite(S0) || S0 <= 0) throw new Error("Could not determine underlying price from quote.");
+
+    const expirations = optJson0?.optionChain?.result?.[0]?.expirationDates;
+    if (!expirations || !expirations.length) throw new Error("No options expirations returned for this ticker.");
+
+    const now = Date.now();
+    const chosenLongExpiry = chooseNearestExpiry(expirations, now, longRange);
+    const chosenShortExpiry = chooseNearestExpiry(expirations, now, shortRange);
+
+    // Fetch chains for those expiries
+    const [optLongJson, optShortJson] = await Promise.all([
+      fetchJson(yahooOptionsUrl(rawTicker, chosenLongExpiry)),
+      fetchJson(yahooOptionsUrl(rawTicker, chosenShortExpiry)),
+    ]);
+
+    function extractContracts(optJson, expiryTs) {
+      const chain = optJson?.optionChain?.result?.[0]?.options?.[0];
+      if (!chain) return [];
+      const calls = chain.calls ?? [];
+      const puts  = chain.puts ?? [];
+
+      const expiryMs = expiryTs * 1000;
+      const dte = daysBetween(now, expiryMs);
+      const T = Math.max(1e-9, dte/365);
+
+      const toContract = (o, type) => {
+        const bid = o.bid, ask = o.ask;
+        const mid = (isFinite(bid) && isFinite(ask) && (bid>0 || ask>0)) ? ((bid + ask) / 2) : (o.lastPrice ?? NaN);
+        const iv = o.impliedVolatility; // decimal, e.g., 0.25
+        const K = o.strike;
+
+        const greeks = bsGreeks({S:S0, K, T, r, iv, isCall: type==="call"});
+        // Theta is per year; convert to per day
+        const thetaPerDay = (greeks.theta / 365);
+
+        return {
+          symbol: o.contractSymbol,
+          ticker: rawTicker,
+          type,
+          strike: K,
+          bid, ask, mid,
+          volume: o.volume ?? 0,
+          openInterest: o.openInterest ?? 0,
+          iv,
+          delta: greeks.delta,
+          gamma: greeks.gamma,
+          thetaPerDay,
+          vega: greeks.vega,
+          expiryTs,
+          expiryStr: expiryStrFromUnix(expiryTs),
+          dte,
+          underlying: S0,
+          spreadInv: spreadInv(bid, ask),
+        };
+      };
+
+      const out = [
+        ...calls.map(o => toContract(o, "call")),
+        ...puts.map(o => toContract(o, "put"))
+      ];
+      return out.filter(c => isFinite(c.mid) && c.mid > 0 && isFinite(c.strike));
+    }
+
+    const longContracts = extractContracts(optLongJson, chosenLongExpiry);
+    const shortContracts = extractContracts(optShortJson, chosenShortExpiry);
+
+    // Compute OSS
+    computeOSS(longContracts, "long");
+    computeOSS(longContracts, "short"); // still compute for display
+    computeOSS(shortContracts, "long");
+    computeOSS(shortContracts, "short");
+
+    // Filter by bias and pick top 2 each
+    const longFiltered = filterByBiasAndStrategy(longContracts, bias, "long")
+      .filter(c => (c.mid*100) <= maxSpend); // max spend for longs
+
+    const shortFiltered = filterByBiasAndStrategy(shortContracts, bias, "short");
+
+    let longPicks = pickTopN(longFiltered, "long", 2);
+    let shortPicks = pickTopN(shortFiltered, "short", 2);
+
+    // If insufficient, relax spend constraint for longs as fallback
+    if (longPicks.length < 2) {
+      const relaxed = filterByBiasAndStrategy(longContracts, bias, "long");
+      longPicks = pickTopN(relaxed, "long", 2);
+    }
+
+    // Prepare pick objects for UI + charts
+    function decoratePick(c, strategyLabel, position, biasLabel, ossKey) {
+      return {
+        ...c,
+        strategyLabel,
+        position,
+        biasLabel,
+        ossShown: c[ossKey],
+      };
+    }
+
+    const biasLabel = bias === "bull" ? "Bull" : (bias === "bear" ? "Bear" : "Neutral");
+
+    const picks = [
+      ...longPicks.map(c => decoratePick(c, "Long Directional", "long", biasLabel, "oss_long")),
+      ...shortPicks.map(c => decoratePick(c, "Short-Term Premium", "short", biasLabel, "oss_short")),
+    ];
+
+    // Update KPIs
+    $("kpis").style.display = "grid";
+    $("kpiPrice").textContent = `$${fmt(S0,2)}`;
+    $("kpiExpiry").textContent = `${expiryStrFromUnix(chosenLongExpiry)} (long) / ${expiryStrFromUnix(chosenShortExpiry)} (short)`;
+    $("kpiCount").textContent = `${longContracts.length + shortContracts.length}`;
+
+    $("scoringNote").textContent = `Long window: ${longRange.min}-${longRange.max} DTE • Short window: ${shortRange.min}-${shortRange.max} DTE • Bias: ${biasLabel}`;
+
+    // Render tables (combine for top list)
+    renderTables([...longContracts, ...shortContracts], picks, maxSpend);
+
+    // Charts: show first two picks (or fewer)
+    const pick1 = picks[0] ?? null;
+    const pick2 = picks[1] ?? null;
+    renderChart("chart1", $("chartTitle1"), pick1, S0);
+    renderChart("chart2", $("chartTitle2"), pick2, S0);
+
+    setStatus("Done");
+  } catch (err) {
+    console.error(err);
+    setStatus("Error");
+    if (!$("corsBanner").style.display || $("corsBanner").style.display === "none") {
+      showCorsBanner(`<b>Error:</b> <span class="mono">${String(err.message || err)}</span>`);
+    }
+  } finally {
+    $("runBtn").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
